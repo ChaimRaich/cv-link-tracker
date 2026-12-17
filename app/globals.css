@@ -1,24 +1,63 @@
 @import "tailwindcss";
 
+/* Colours come from the CV itself: white paper, navy ink, blue links, green headings. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --desk: #f2f4f8;
+  --paper: #ffffff;
+  --ink: #1b2233;
+  --muted: #5f6b80;
+  --line: #dfe3eb;
+  --action: #1f5fd0;
+  --action-strong: #174aa6;
+  --human: #3f7d22;
+  --human-wash: #eaf4e3;
+  --warn: #a12b2b;
+  --warn-wash: #fbeaea;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --desk: #12161f;
+    --paper: #1a202c;
+    --ink: #e8ebf2;
+    --muted: #98a2b5;
+    --line: #2c3443;
+    --action: #5b93f2;
+    --action-strong: #7aa8f5;
+    --human: #8fce6b;
+    --human-wash: #1f2e1c;
+    --warn: #f09a9a;
+    --warn-wash: #351d1f;
   }
 }
 
+@theme inline {
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-action: var(--action);
+  --color-action-strong: var(--action-strong);
+  --color-human: var(--human);
+  --color-human-wash: var(--human-wash);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
+  --font-sans: var(--font-plex), system-ui, "Segoe UI", Arial, sans-serif;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  background: var(--desk);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.55;
+}
+
+:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+
+summary {
+  cursor: pointer;
 }

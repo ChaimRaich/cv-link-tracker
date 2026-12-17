@@ -4,25 +4,65 @@ import { LINKS } from "@/lib/links";
 import { isOwner, todayInIsrael } from "@/lib/secret";
 import { groupVisits, type Visit } from "@/lib/visits";
 
-const dateTime = new Intl.DateTimeFormat("he-IL", {
-  timeZone: "Asia/Jerusalem",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const TZ = "Asia/Jerusalem";
+const timeOnly = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+const weekday = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, weekday: "long" });
 const heDate = (iso: string) => iso.split("-").reverse().join("/");
+const shortDate = (iso: string) => `${Number(iso.slice(8))}/${Number(iso.slice(5, 7))}`;
 const daysSince = (sent: string, at: Date) =>
   Math.round((Date.parse(`${todayInIsrael(at)}T00:00:00Z`) - Date.parse(`${sent}T00:00:00Z`)) / 86_400_000);
+const afterSending = (days: number) =>
+  days < 0 ? "לפני תאריך השליחה" : days === 0 ? "ביום השליחה" : days === 1 ? "יום אחרי השליחה" : days === 2 ? "יומיים אחרי השליחה" : `${days} ימים אחרי השליחה`;
 const label = (key: string) => LINKS[key]?.label ?? key;
-const clicksText = (v: Visit) => v.clicks.map((c) => label(c.key) + (c.count > 1 ? ` ×${c.count}` : "")).join(", ");
 const REASONS: Record<NonNullable<Visit["reason"]>, string> = {
   bot: "זוהה כתוכנה אוטומטית",
   burst: "כמה קישורים באותה שנייה",
   sweep: "שלושה קישורים בתוך שניות",
   repeat: "אותו קישור שוב ושוב",
 };
+
+function Links({ visit }: { visit: Visit }) {
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {visit.clicks.map((c) => (
+        <span key={c.key} dir="ltr" className="rounded-md border border-line bg-paper px-2 py-0.5 text-sm font-medium text-ink">
+          {label(c.key)}
+          {c.count > 1 ? ` ×${c.count}` : ""}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// Visits listed under the day they happened, newest day first.
+function VisitDays({ visits, showReason }: { visits: Visit[]; showReason?: boolean }) {
+  const days = new Map<string, Visit[]>();
+  for (const v of visits) {
+    const day = todayInIsrael(v.start);
+    days.set(day, [...(days.get(day) ?? []), v]);
+  }
+  return (
+    <div className="space-y-5">
+      {[...days].map(([day, list]) => (
+        <div key={day}>
+          <h3 className="mb-1 text-sm font-semibold text-muted">{weekday.format(list[0].start)}, {shortDate(day)}</h3>
+          <ul className="divide-y divide-line border-y border-line">
+            {list.map((v, i) => (
+              <li key={i} className="grid grid-cols-[3.25rem_1fr] items-baseline gap-x-3 gap-y-1 py-2.5 sm:grid-cols-[3.25rem_1fr_auto]">
+                <time className="font-semibold tabular-nums">{timeOnly.format(v.start)}</time>
+                <Links visit={v} />
+                <span className="col-start-2 text-sm text-muted sm:col-start-3">
+                  {showReason && v.reason ? `${REASONS[v.reason]}, ` : ""}
+                  גרסת {shortDate(v.date)}, {afterSending(daysSince(v.date, v.start))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default async function StatusPage({ params, searchParams }: PageProps<"/s/[secret]">) {
   const { secret } = await params;
@@ -48,121 +88,151 @@ export default async function StatusPage({ params, searchParams }: PageProps<"/s
   const dates = [...new Set([...versions.map((v) => v.date), ...events.map((e) => e.date)])].sort().reverse();
   const today = todayInIsrael();
 
+  const human = visits.filter((v) => !v.automated);
+  const scans = visits.filter((v) => v.automated);
+  const latest = human[0];
+  const field = "h-11 rounded-lg border border-line bg-paper px-3 text-base";
+
   return (
-    <main className="mx-auto w-full max-w-2xl space-y-8 px-4 py-8">
-      <h1 className="text-2xl font-bold">מעקב קורות חיים{showTests ? " (אירועי בדיקה בלבד)" : ""}</h1>
+    <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+      <p className="text-sm font-semibold text-muted">מעקב קורות חיים{showTests ? " (לחיצות בדיקה בלבד)" : ""}</p>
 
-      <form action={`/s/${secret}/cv`} method="get" className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-300 p-4 dark:border-neutral-700">
-        <label className="flex flex-col gap-1 text-sm">
-          תאריך שליחה
-          <input
-            type="date"
-            name="date"
-            defaultValue={today}
-            required
-            className="rounded-lg border border-neutral-300 bg-transparent px-3 py-2 text-base dark:border-neutral-700"
-          />
-        </label>
-        <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-base font-semibold text-white hover:bg-blue-700">
-          הורדת קורות חיים לשליחה
-        </button>
-      </form>
+      <header className="mt-2">
+        {latest ? (
+          <>
+            <h1 className="text-balance text-2xl font-bold leading-snug sm:text-3xl">
+              הביקור האחרון שנראה אנושי היה ב־{shortDate(todayInIsrael(latest.start))} בשעה {timeOnly.format(latest.start)}
+            </h1>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-muted">
+              <Links visit={latest} />
+              <span>
+                גרסת {shortDate(latest.date)}, {afterSending(daysSince(latest.date, latest.start))}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <h1 className="text-2xl font-bold leading-snug sm:text-3xl">עדיין אין ביקור שנראה אנושי</h1>
+            <p className="mt-2 text-muted">כשמישהו ילחץ על קישור בקורות החיים, זה יופיע כאן.</p>
+          </>
+        )}
+      </header>
 
-      <form
-        action={`/s/${secret}/source`}
-        method="post"
-        encType="multipart/form-data"
-        className="space-y-3 rounded-xl border border-neutral-300 p-4 dark:border-neutral-700"
-      >
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-0 flex-col gap-1 text-sm">
-            קובץ קורות חיים חדש (PDF מקורי)
+      {failed && (
+        <p role="alert" className="mt-6 rounded-lg bg-warn-wash p-3 text-warn">
+          הפעילות לא נטענה. רענן את העמוד כדי לנסות שוב.
+        </p>
+      )}
+
+      <section className="mt-8 rounded-xl border border-line bg-paper p-4 sm:p-5">
+        <form action={`/s/${secret}/cv`} method="get" className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            תאריך שליחה
+            <input type="date" name="date" defaultValue={today} required className={field} />
+          </label>
+          <button type="submit" className="h-11 rounded-lg bg-action px-5 text-base font-semibold text-white hover:bg-action-strong dark:text-desk">
+            הורדת קורות חיים
+          </button>
+          <p className="basis-full text-sm text-muted">אותו קובץ מתאים לכל מי שתשלח אליו באותו יום.</p>
+        </form>
+
+        <details open={Boolean(up) || !sourceUploadedAt} className="mt-4 border-t border-line pt-3">
+          <summary className="text-sm font-medium text-action">החלפת קובץ קורות החיים</summary>
+          <form action={`/s/${secret}/source`} method="post" encType="multipart/form-data" className="mt-3 flex flex-wrap items-center gap-3">
             <input
               type="file"
               name="file"
               accept="application/pdf,.pdf"
               required
-              className="max-w-full text-base file:me-3 file:rounded-lg file:border-0 file:bg-neutral-200 file:px-3 file:py-2 dark:file:bg-neutral-800"
+              aria-label="קובץ PDF מקורי"
+              className="min-w-0 max-w-full text-sm file:me-3 file:h-11 file:rounded-lg file:border file:border-solid file:border-line file:bg-desk file:px-3 file:font-medium file:text-ink"
             />
-          </label>
-          <button type="submit" className="rounded-lg border border-neutral-400 px-4 py-2 text-base font-semibold hover:bg-neutral-100 dark:border-neutral-600 dark:hover:bg-neutral-900">
-            החלפת קובץ המקור
-          </button>
-        </div>
-        <p className="text-sm text-neutral-500">
-          {sourceUploadedAt ? `הקובץ הנוכחי הועלה ב-${dateTime.format(sourceUploadedAt)}.` : "הקובץ הנוכחי הוא זה שהוגדר בהקמה."} קישורים
-          מקורות חיים שכבר נשלחו ממשיכים לעבוד אחרי החלפה.
-        </p>
-        {up && (
-          <p
-            role="status"
-            className={`rounded-lg p-3 ${up === "ok" ? "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200" : "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200"}`}
-          >
-            {up === "ok" &&
-              `הקובץ הוחלף. זוהו ${one(query.n)} קישורים למעקב${Number(one(query.u)) > 0 ? `, ועוד ${one(query.u)} קישורים שאינם מוכרים למערכת ויישארו בלי מעקב` : ""}.`}
-            {up === "notpdf" && "הקובץ לא הוחלף: זה לא קובץ PDF תקין."}
-            {up === "big" && "הקובץ לא הוחלף: הוא גדול מ-4MB."}
-            {up === "tracked" && "הקובץ לא הוחלף: זה קובץ שהורד מהעמוד הזה וכבר מכיל קישורי מעקב. העלה את הקובץ המקורי."}
-            {up === "nolinks" && "הקובץ לא הוחלף: לא נמצא בו אף אחד מהקישורים המוכרים (LinkedIn, GitHub, Zerem24, Report Check)."}
-            {up === "fail" && "הקובץ לא הוחלף: השמירה נכשלה. נסה שוב."}
+            <button type="submit" className="h-11 rounded-lg border border-action px-4 text-base font-semibold text-action hover:bg-desk">
+              החלפת הקובץ
+            </button>
+          </form>
+          <p className="mt-2 text-sm text-muted">
+            {sourceUploadedAt ? `הקובץ הנוכחי הועלה ב־${heDate(todayInIsrael(sourceUploadedAt))} בשעה ${timeOnly.format(sourceUploadedAt)}.` : "עדיין לא הועלה קובץ."} מעלים את ה־PDF המקורי, לא קובץ
+            שהורד מכאן. קישורים בקורות חיים שכבר נשלחו ממשיכים לעבוד.
           </p>
+          {up && (
+            <p role="status" className={`mt-3 rounded-lg p-3 ${up === "ok" ? "bg-human-wash text-human" : "bg-warn-wash text-warn"}`}>
+              {up === "ok" &&
+                `הקובץ הוחלף. זוהו ${one(query.n)} קישורים למעקב${Number(one(query.u)) > 0 ? `, ועוד ${one(query.u)} קישורים שאינם מוכרים ויישארו בלי מעקב` : ""}.`}
+              {up === "notpdf" && "הקובץ לא הוחלף: זה לא קובץ PDF תקין."}
+              {up === "big" && "הקובץ לא הוחלף: הוא גדול מ־4MB."}
+              {up === "tracked" && "הקובץ לא הוחלף: זה קובץ שהורד מכאן וכבר מכיל קישורי מעקב. העלה את הקובץ המקורי."}
+              {up === "nolinks" && "הקובץ לא הוחלף: לא נמצא בו אף אחד מהקישורים המוכרים (LinkedIn, GitHub, Zerem24, Report Check)."}
+              {up === "fail" && "הקובץ לא הוחלף: השמירה נכשלה. נסה שוב."}
+            </p>
+          )}
+        </details>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="text-lg font-bold">לפי תאריך שליחה</h2>
+        {dates.length === 0 ? (
+          <p className="mt-2 text-muted">עדיין לא הורדת קורות חיים. ההורדה הראשונה תופיע כאן.</p>
+        ) : (
+          <div className="mt-3 overflow-hidden rounded-xl border border-line bg-paper">
+            <table className="w-full text-start">
+              <thead className="text-sm text-muted">
+                <tr className="border-b border-line">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">נשלח ב־</th>
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">נראים אנושיים</th>
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">סריקות</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line tabular-nums">
+                {dates.map((date) => {
+                  const h = human.filter((v) => v.date === date).length;
+                  const a = scans.filter((v) => v.date === date).length;
+                  return (
+                    <tr key={date}>
+                      <th scope="row" className="px-4 py-3 text-start font-semibold">{heDate(date)}</th>
+                      <td className={`px-4 py-3 ${h ? "text-lg font-bold text-human" : "text-muted"}`}>{h}</td>
+                      <td className="px-4 py-3 text-muted">{a}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-      </form>
-
-      {failed && <p className="rounded-lg bg-red-100 p-3 text-red-900 dark:bg-red-950 dark:text-red-200">לא הצלחתי לקרוא את הפעילות כרגע. נסה לרענן.</p>}
-
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">לפי תאריך שליחה</h2>
-        {dates.length === 0 && <p className="text-neutral-500">עדיין לא נוצרה גרסה.</p>}
-        {dates.map((date) => {
-          const mine = visits.filter((v) => v.date === date);
-          const human = mine.filter((v) => !v.automated);
-          const scans = mine.length - human.length;
-          const byLink = Object.keys(LINKS)
-            .map((k) => ({ k, n: human.filter((v) => v.clicks.some((c) => c.key === k)).length }))
-            .filter((x) => x.n > 0);
-          return (
-            <div key={date} className="rounded-xl border border-neutral-300 p-4 dark:border-neutral-700">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-lg font-semibold">{heDate(date)}</span>
-                <span className={human.length ? "font-semibold text-green-700 dark:text-green-400" : "text-neutral-500"}>
-                  {human.length ? `${human.length} ביקורים שעשויים להיות אנושיים` : "אין עדיין ביקורים שנראים אנושיים"}
-                </span>
-              </div>
-              {(byLink.length > 0 || scans > 0) && (
-                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                  {[...byLink.map((x) => `${label(x.k)}: ${x.n}`), ...(scans > 0 ? [`סריקות אוטומטיות: ${scans}`] : [])].join(" · ")}
-                </p>
-              )}
-            </div>
-          );
-        })}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">פעילות אחרונה</h2>
-        {visits.length === 0 && <p className="text-neutral-500">אין עדיין פעילות.</p>}
-        <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
-          {visits.slice(0, 50).map((v, i) => (
-            <li key={i} className={`flex flex-wrap justify-between gap-x-4 py-2 ${v.automated ? "text-neutral-500" : ""}`}>
-              <span>
-                {v.automated ? "🤖" : "👤"} {clicksText(v)}
-                {v.reason ? ` (${REASONS[v.reason]})` : ""} · גרסת {heDate(v.date)}
-              </span>
-              <span className="text-sm">
-                {dateTime.format(v.start)} · {daysSince(v.date, v.start)} ימים מהשליחה
-              </span>
-            </li>
-          ))}
-        </ul>
+      <section className="mt-10">
+        <h2 className="text-lg font-bold">ביקורים שנראים אנושיים</h2>
+        {human.length === 0 ? (
+          <p className="mt-2 text-muted">אין עדיין.</p>
+        ) : (
+          <div className="mt-3">
+            <VisitDays visits={human.slice(0, 50)} />
+          </div>
+        )}
       </section>
 
-      <p className="text-sm text-neutral-500">
-        נמדדות רק לחיצות על הקישורים שבתוך הקובץ (LinkedIn, GitHub, Zerem24, Report Check). לחיצות סמוכות על אותה גרסה
-        נספרות כביקור אחד. ביקור מסומן כסריקה אוטומטית כשנפתחים בו כמה קישורים בבת אחת, כשאותו קישור נפתח שוב ושוב, או
-        כשהתוכנה מזדהה כבוט. אי אפשר לדעת אם מישהו פתח את הקובץ בלי ללחוץ, וגם ביקור שנראה אנושי אינו הוכחה שאדם לחץ. לא
-        נשמרות כתובות IP.
-      </p>
+      {scans.length > 0 && (
+        <details className="mt-8">
+          <summary className="font-semibold">{scans.length} סריקות אוטומטיות</summary>
+          <div className="mt-3">
+            <VisitDays visits={scans.slice(0, 50)} showReason />
+          </div>
+        </details>
+      )}
+
+      <details className="mt-6">
+        <summary className="font-semibold">איך זה נספר</summary>
+        <div className="mt-2 max-w-prose space-y-2 text-muted">
+          <p>נמדדות רק לחיצות על הקישורים שבתוך הקובץ. מי שפתח את קורות החיים ולא לחץ על קישור לא יופיע כאן.</p>
+          <p>לחיצות על אותה גרסה בהפרש של פחות מדקה נספרות כביקור אחד.</p>
+          <p>
+            ביקור נחשב סריקה אוטומטית כשנפתחים בו כמה קישורים בבת אחת, כשאותו קישור נפתח שוב ושוב, או כשהתוכנה מזדהה כבוט.
+            מערכות דואר ואבטחה סורקות קישורים בעצמן, ולכן גם ביקור שנראה אנושי אינו הוכחה שאדם לחץ.
+          </p>
+          <p>לא נשמרות כתובות IP או פרטים על המכשיר.</p>
+        </div>
+      </details>
     </main>
   );
 }
